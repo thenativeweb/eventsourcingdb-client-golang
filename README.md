@@ -4,6 +4,8 @@ The official Go client SDK for [EventSourcingDB](https://www.eventfoundation.io/
 
 The complete documentation of this client SDK, including preconditions, EventQL, observing events, handling errors, Testcontainers, and upgrading, is available at **[https://www.eventfoundation.io/docs/eventsourcingdb/sdks/go](https://www.eventfoundation.io/docs/eventsourcingdb/sdks/go)**.
 
+To hear about updates and security vulnerabilities, subscribe to the [EventSourcingDB Newsletter](https://www.eventfoundation.io/products/eventsourcingdb/newsletter).
+
 ## Getting Started
 
 Install the client SDK:
