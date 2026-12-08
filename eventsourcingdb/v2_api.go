@@ -438,9 +438,13 @@ func eventTypeOfV2(data json.RawMessage) (EventType, error) {
 }
 
 // newV2DomainError reports an error item of the v2 API as a DBAPIError with
-// status 200.
+// status 200. An error item whose data is not an object, null included, holds
+// no error, so it is reported with an error that is no DBAPIError, and a write
+// that gets it counts as one whose outcome is unknown, rather than as refused.
 func newV2DomainError(action string, data json.RawMessage) error {
-	var errorData struct {
+	// A pointer, since unmarshaling null into a struct leaves it empty
+	// without failing, while it leaves a pointer nil.
+	var errorData *struct {
 		Code        string          `json:"code"`
 		Description string          `json:"description"`
 		Details     json.RawMessage `json:"details"`
@@ -448,6 +452,10 @@ func newV2DomainError(action string, data json.RawMessage) error {
 	err := json.Unmarshal(data, &errorData)
 	if err != nil {
 		return err
+	}
+
+	if errorData == nil {
+		return fmt.Errorf("failed to %s, got an error item whose data holds no error: %s", action, data)
 	}
 
 	return &DBAPIError{
