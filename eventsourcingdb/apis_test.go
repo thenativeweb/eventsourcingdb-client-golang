@@ -251,18 +251,20 @@ func TestTheAPIs(t *testing.T) {
 			assertErrorOfRequest(t, "RegisterEventSchema", err, "failed to register event schema, the stream ended without the event that confirms it")
 		})
 
-		t.Run("takes an error item whose data is null for one that holds no error", func(t *testing.T) {
-			client := clientOfAServerThatStreams(t, apiV2, func(ctx context.Context, send func(line string)) {
-				send(apiV2.heartbeat())
-				send(apiV2.line("error", `null`))
-			})
+		t.Run("takes an error item whose data is not an object for one that holds no error", func(t *testing.T) {
+			for _, data := range []string{`null`, `"failed"`, `23`, `[]`} {
+				client := clientOfAServerThatStreams(t, apiV2, func(ctx context.Context, send func(line string)) {
+					send(apiV2.heartbeat())
+					send(apiV2.line("error", data))
+				})
 
-			for _, name := range []string{"WriteEvents", "RegisterEventSchema"} {
-				request := requestOf(t, client, name)
+				for _, name := range []string{"WriteEvents", "RegisterEventSchema", "ReadEvents"} {
+					request := requestOf(t, client, name)
 
-				err := request.send()
+					err := request.send()
 
-				assertErrorOfRequest(t, name, err, "failed to "+request.action+", got an error item whose data holds no error: null")
+					assertErrorOfRequest(t, name, err, "failed to "+request.action+", got an error item whose data holds no error: "+data)
+				}
 			}
 		})
 
