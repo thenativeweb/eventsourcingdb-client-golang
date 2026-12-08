@@ -204,6 +204,21 @@ func TestErrOutcomeUnknown(t *testing.T) {
 		})
 	}
 
+	// An error item whose data is not an object holds no error, so it does
+	// not tell that the server refused the write.
+	for _, data := range []string{`null`, `"failed"`, `23`, `[]`} {
+		failures = append(failures, failure{
+			name:      "the server answers with an error item whose data is " + data,
+			apis:      []apiOfServer{apiV2},
+			client:    answering(http.StatusOK, apiV2.heartbeat(), apiV2.line("error", data), apiV2.end()),
+			isUnknown: true,
+			check: func(t *testing.T, err error) {
+				var dbAPIError *eventsourcingdb.DBAPIError
+				assert.NotErrorAs(t, err, &dbAPIError)
+			},
+		})
+	}
+
 	statusesOf := []struct {
 		api       apiOfServer
 		refused   []int
