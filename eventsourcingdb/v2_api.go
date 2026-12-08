@@ -1,6 +1,7 @@
 package eventsourcingdb
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -58,8 +59,8 @@ func (a v2API) open(guard *stallGuard, action string, method string, path string
 }
 
 // answer reads the single item with which the v2 API answers a request, and
-// returns its data if it is of the given type, or the DBAPIError of an error
-// item.
+// returns its data if it is of the given type, or the error of an error item,
+// as newV2DomainError reports it.
 func (a v2API) answer(response *http.Response, action string, itemType string) (json.RawMessage, error) {
 	var item envelope
 	err := parseJSON(response.Body, &item)
@@ -102,9 +103,9 @@ func (a v2API) expectEvent(response *http.Response, action string, eventType str
 
 // items reads the items of a stream of the v2 API, and hands on every item
 // that is neither a heartbeat nor the end of the stream. An error item ends
-// the stream with a DBAPIError. A finite stream ends with its end item, and
-// fails if it breaks off before that item, while a stream that never ends
-// fails if it ends at all.
+// the stream with its error, as newV2DomainError reports it. A finite stream
+// ends with its end item, and fails if it breaks off before that item, while
+// a stream that never ends fails if it ends at all.
 func (a v2API) items(guard *stallGuard, action string, body io.Reader, finite bool) iter.Seq2[envelope, error] {
 	return func(yield func(envelope, error) bool) {
 		for item, err := range guardedLines[envelope](guard, body) {
@@ -235,8 +236,9 @@ func (a v2API) registerEventSchema(ctx context.Context, eventType string, schema
 }
 
 // v2RefusesWrite tells whether a server with the v2 API refused a write with
-// the given error, so that it certainly did not store it: with any error item,
-// which has status 200, or with a status of 400, 401, 408, 413, 429 or 503.
+// the given error, so that it certainly did not store it: with an error item
+// that holds an error, which has status 200, or with a status of 400, 401,
+// 408, 413, 429 or 503.
 // This includes store-failed, which the server reports once its store has
 // failed before, as it refuses every write until it is restarted. A write
 // during which storing fails gets an error without a code instead, either
@@ -442,9 +444,15 @@ func eventTypeOfV2(data json.RawMessage) (EventType, error) {
 // no error, so it is reported with an error that is no DBAPIError, and a write
 // that gets it counts as one whose outcome is unknown, rather than as refused.
 func newV2DomainError(action string, data json.RawMessage) error {
-	// A pointer, since unmarshaling null into a struct leaves it empty
-	// without failing, while it leaves a pointer nil.
-	var errorData *struct {
+	// Checked before unmarshaling rather than by its outcome, since
+	// unmarshaling null into a struct succeeds and leaves it empty, while
+	// the failure for a string, a number, or an array names the types of Go
+	// rather than what the server sent.
+	if !isJSONObject(data) {
+		return fmt.Errorf("failed to %s, got an error item whose data holds no error: %s", action, data)
+	}
+
+	var errorData struct {
 		Code        string          `json:"code"`
 		Description string          `json:"description"`
 		Details     json.RawMessage `json:"details"`
@@ -454,10 +462,6 @@ func newV2DomainError(action string, data json.RawMessage) error {
 		return err
 	}
 
-	if errorData == nil {
-		return fmt.Errorf("failed to %s, got an error item whose data holds no error: %s", action, data)
-	}
-
 	return &DBAPIError{
 		Action:      action,
 		Status:      http.StatusOK,
@@ -465,4 +469,12 @@ func newV2DomainError(action string, data json.RawMessage) error {
 		Description: errorData.Description,
 		Details:     errorData.Details,
 	}
+}
+
+// isJSONObject tells whether the given JSON value is an object, by its first
+// token, so that whitespace before it does not matter.
+func isJSONObject(data json.RawMessage) bool {
+	token, err := json.NewDecoder(bytes.NewReader(data)).Token()
+
+	return err == nil && token == json.Delim('{')
 }
